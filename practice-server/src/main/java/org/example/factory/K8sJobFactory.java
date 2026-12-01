@@ -458,11 +458,11 @@ public class K8sJobFactory {
                 sourceIp, discoveryPort, encodedDownloadRelPath);
         log.info("执行阶段: 将在集群 '{}' 中创建Job，数据源URL为: {}", bestNode.getClusterId(), dataSourceUrl);
 
-        // The host rules cover the tunnel address on port 8080. Same-site VPC
-        // transfers and same-node downloads can use different egress interfaces.
+        // Tunnel downloads are shaped at the source. VPC downloads are shaped
+        // for configured peer hosts. Same-node HTTP downloads use other queues.
         boolean hostShaped = discoveryPort == 8080
                 && hostShapedSources.contains(sourceNodeName)
-                && sourceIp.equals(sourceNodeInfo.getInternalIp())
+                && (sourceIp.equals(sourceNodeInfo.getInternalIp()) || hostShapedSources.contains(bestNode.getName()))
                 && !sourceNodeName.equals(bestNode.getName());
 
         Job jobToCreate = new JobBuilder()

@@ -165,7 +165,7 @@ class K8sJobFactoryTopologyTest {
         assertFalse(inPlace.contains("--limit-rate"));
 
         ReflectionTestUtils.setField(lanFactory, "pathRateLimits",
-                PathRateLimits.parse("*->master-215=2560k,*->master-40=1536k"));
+                PathRateLimits.parse("*->master-215=2560k,*->master-40=1536k,*->cluster-sh-1=1408k"));
         String limited = lanFactory.createDataProcessingJob("centralized-job", "cluster-sh-3", "test.npz",
                 "/dataset/test.npz", "master-40", null, 0.5, 1.0)
                 .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
@@ -173,7 +173,7 @@ class K8sJobFactoryTopologyTest {
                 "/dataset/test.npz", "cluster-sh-1", null, 0.5, 1.0)
                 .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
         assertTrue(limited.contains(" --limit-rate 1536k"));
-        assertFalse(local.contains("--limit-rate"));
+        assertTrue(local.contains(" --limit-rate 1408k"));
 
         ReflectionTestUtils.setField(lanFactory, "hostShapedSources",
                 java.util.Collections.singleton("cluster-sh-3"));
@@ -182,6 +182,14 @@ class K8sJobFactoryTopologyTest {
                 .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
         assertTrue(hostShaped.contains("'http://10.0.0.5:8080/data-discovery/download/dataset/test.npz'"));
         assertFalse(hostShaped.contains("--limit-rate"));
+
+        ReflectionTestUtils.setField(lanFactory, "hostShapedSources",
+                new java.util.HashSet<>(Arrays.asList("cluster-sh-3", "cluster-sh-1")));
+        String shapedVpc = lanFactory.createDataProcessingJob("vpc-job", "cluster-sh-3", "test.npz",
+                "/dataset/test.npz", "cluster-sh-1", null, 0.5, 1.0)
+                .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
+        assertTrue(shapedVpc.contains("'http://172.28.241.196:8080/data-discovery/download/dataset/test.npz'"));
+        assertFalse(shapedVpc.contains("--limit-rate"));
     }
 
     @Test
