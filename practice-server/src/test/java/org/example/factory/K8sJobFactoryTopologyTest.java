@@ -174,6 +174,14 @@ class K8sJobFactoryTopologyTest {
                 .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
         assertTrue(limited.contains(" --limit-rate 1536k"));
         assertFalse(local.contains("--limit-rate"));
+
+        ReflectionTestUtils.setField(lanFactory, "hostShapedSources",
+                java.util.Collections.singleton("cluster-sh-3"));
+        String hostShaped = lanFactory.createDataProcessingJob("host-shaped-job", "cluster-sh-3", "test.npz",
+                "/dataset/test.npz", "master-40", null, 0.5, 1.0)
+                .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
+        assertTrue(hostShaped.contains("'http://10.0.0.5:8080/data-discovery/download/dataset/test.npz'"));
+        assertFalse(hostShaped.contains("--limit-rate"));
     }
 
     @Test

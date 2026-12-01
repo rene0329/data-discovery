@@ -35,6 +35,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -61,6 +62,10 @@ public class K8sJobFactory {
     @Value("${dispatch.job.curl.limit-rate.paths:}")
     private String limitRatePaths;
     private PathRateLimits pathRateLimits = PathRateLimits.parse(null);
+
+    @Value("${dispatch.job.curl.limit-rate.host-shaped-sources:}")
+    private String hostShapedSourceNames;
+    private Set<String> hostShapedSources = Collections.emptySet();
 
     @Value("${dispatch.scheduler.weight.cpuFreePct:0.5}")
     private double weightCpuFreePct;
@@ -214,6 +219,10 @@ public class K8sJobFactory {
     @PostConstruct
     public void init() {
         pathRateLimits = PathRateLimits.parse(limitRatePaths);
+        hostShapedSources = Arrays.stream(hostShapedSourceNames == null ? new String[0] : hostShapedSourceNames.split(","))
+                .map(String::trim)
+                .filter(name -> !name.isEmpty())
+                .collect(Collectors.toSet());
         log.debug("传输配置: default='{}', paths='{}'", wgetLimitRate, pathRateLimits);
         // --- 优先尝试 In-Cluster 配置（仅当检测到 K8s 环境变量时） ---
         boolean inClusterEnv = System.getenv("KUBERNETES_SERVICE_HOST") != null;
@@ -449,6 +458,13 @@ public class K8sJobFactory {
                 sourceIp, discoveryPort, encodedDownloadRelPath);
         log.info("执行阶段: 将在集群 '{}' 中创建Job，数据源URL为: {}", bestNode.getClusterId(), dataSourceUrl);
 
+        // The host rules cover the tunnel address on port 8080. Same-site VPC
+        // transfers and same-node downloads can use different egress interfaces.
+        boolean hostShaped = discoveryPort == 8080
+                && hostShapedSources.contains(sourceNodeName)
+                && sourceIp.equals(sourceNodeInfo.getInternalIp())
+                && !sourceNodeName.equals(bestNode.getName());
+
         Job jobToCreate = new JobBuilder()
                 .withApiVersion("batch/v1")
                 .withKind("Job")
@@ -485,7 +501,7 @@ public class K8sJobFactory {
                 .withImage(initContainerImage)
                 .withImagePullPolicy("IfNotPresent")
                 .withCommand("sh", "-c", buildWgetCommand(selectedDataPath, dataSourceUrl,
-                        resolveAndLogLimitRate(sourceNodeName, bestNode.getName(), jobName, comparisonNode),
+                        hostShaped ? null : resolveAndLogLimitRate(sourceNodeName, bestNode.getName(), jobName, comparisonNode),
                         datasetAccessToken != null && !datasetAccessToken.trim().isEmpty()))
                 .addNewVolumeMount()
                 .withName("shared-data")

@@ -47,6 +47,8 @@ spec:
             # 系数随物理距离递减，同时补偿公网连接、校验与链路抖动对实测时长的影响。规则按顺序匹配：
             # 先匹配中心路径和同域路径，
             # 再匹配分布式备选节点与其他跨域路径。
+            - name: DISPATCH_JOB_CURL_LIMIT_RATE_HOST_SHAPED_SOURCES
+              value: "cluster-hz-1,cluster-sh-1,cluster-sh-2,cluster-sh-3,cluster-bj-1,cluster-bj-2,cluster-sz-1,cluster-sz-2,cluster-sz-3"
             - name: DISPATCH_JOB_CURL_LIMIT_RATE_DEFAULT
               value: "1408k"
             - name: DISPATCH_JOB_CURL_LIMIT_RATE_PATHS
