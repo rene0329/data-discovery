@@ -40,3 +40,19 @@ python3 -B scripts/tjtc-run.py 40 --runtime-image-id 4 --apply-migration --decay
 ```bash
 ssh -N -L 127.0.0.1:38482:10.15.16.40:30482 ZJ
 ```
+
+## 复现用例 39 的中心节点 CPU 不足情形
+
+从能访问后端 URL 和 Kubernetes API 的机器运行。下例由本机通过 `ssh ZJ` 执行 `kubectl`。在 ZJ 上运行时可省略 `--kube-ssh ZJ`。平台 URL 和 Kubernetes 须指向同一个测试集群。
+
+```bash
+# 读取当前资源并请求 Kubernetes 服务端校验清单。
+python3 -B scripts/tjtc-run.py 39 --kube-ssh ZJ --reservation-dry-run
+
+# 预留中心 CPU，提交原位计算并等待结果。
+python3 -B scripts/tjtc-run.py 39 --kube-ssh ZJ --reserve-center
+```
+
+执行模式会确认 Topic4 没有未完成任务，然后动态计算 `master-40`、`master-215` 上的 CPU 预留量，各留约 25 毫核。临时 Pod 使用非抢占 PriorityClass，默认取 ZJ 的 `topic4-rc-47-48`，可用 `--reservation-priority-class` 指定其他非抢占类。所需 Kubernetes 权限包括读取节点、全局 Pod 和 PriorityClass，以及在 `topic4-1` 创建、查询和删除本轮 Pod。
+
+两台中心节点剩余 CPU 均低于 2 核后，脚本通过 HTTP 提交 UCI HIGGS 任务，默认使用镜像 8、2 核和 2 GiB 内存。确认作业实际绑定到 `cluster-sh-1` 后立即释放 Pod，继续轮询计算结果。创建失败、绑定超时或脚本收到中断信号时也会清理本轮 Pod。若进程被强制杀死或无法连接 Kubernetes，Pod 的 900 秒运行期限会终止资源占用。证据目录保存预留前后的 CPU、Pod 清单、作业绑定和释放记录。

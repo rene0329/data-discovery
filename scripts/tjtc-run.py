@@ -4,6 +4,8 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import signal
+import subprocess
 from pathlib import Path
 import sys
 import time
@@ -13,6 +15,7 @@ from urllib.request import Request, build_opener
 from uuid import uuid4
 
 from tc42_api import NoRedirect, login, positive
+from tjtc_reservation import interrupt_on_term, plan, reserve_center, wait_for_binding
 
 
 BASELINE = {
@@ -142,10 +145,19 @@ class Run:
         path = '/api/v1/tasks'
         preflight = self.save('preflight', self.api(path + '/preflight', payload=payload, token=token))
         require(preflight['valid'], '任务预检查未通过，详见 preflight JSON')
-        created = self.save('task-created', self.api(path, payload=payload, token=token,
-                                                    expected=202, request_id=request_id))
-        task_id = created['taskId']
-        print('任务 {}'.format(task_id), flush=True)
+        def submit():
+            created = self.save('task-created', self.api(path, payload=payload, token=token,
+                                                        expected=202, request_id=request_id))
+            task_id = created['taskId']
+            print('任务 {}'.format(task_id), flush=True)
+            return task_id
+
+        if self.args.reserve_center:
+            with reserve_center(self):
+                task_id = submit()
+                wait_for_binding(self, path + '/' + str(task_id))
+        else:
+            task_id = submit()
         path += '/' + str(task_id)
         detail = self.wait(lambda: self.api(path, token=token),
                            lambda item: item['task']['status'] in TASK_TERMINAL
@@ -416,22 +428,45 @@ def main():
     parser.add_argument('--decay-seconds', type=positive, help='无访问衰减观察时长，秒')
     parser.add_argument('--heat-floor', type=float, default=10)
     parser.add_argument('--heat-half-life', type=positive, default=24)
+    reservation = parser.add_mutually_exclusive_group()
+    reservation.add_argument('--reserve-center', action='store_true', help='预留中心 CPU 后复现用例 39')
+    reservation.add_argument('--reservation-dry-run', action='store_true', help='仅在服务端校验资源预留清单')
+    parser.add_argument('--kube-ssh', help='执行 kubectl 的 SSH 主机别名，默认使用本地 kubectl')
+    parser.add_argument('--reservation-priority-class', default='topic4-rc-47-48',
+                        help='资源预留使用的非抢占 PriorityClass')
     args = parser.parse_args()
     if args.resources is not None and not isinstance(args.resources, dict):
         parser.error('--resources 需要 JSON 对象')
+    if args.reserve_center or args.reservation_dry_run:
+        if args.case != '39':
+            parser.error('中心 CPU 预留仅适用于用例 39')
+        args.in_place_target = args.in_place_target or 'cluster-sh-1'
+        args.runtime_image_id = args.runtime_image_id or 8
+        if args.resources is not None and args.resources.get('cpu') != 2:
+            parser.error('中心 CPU 预留场景需要申请 2 核 CPU')
+        args.resources = args.resources or {'cpu': 2, 'memoryGi': 2}
+        signal.signal(signal.SIGTERM, interrupt_on_term)
     if args.decay_seconds and not args.apply_migration:
         parser.error('--decay-seconds 需要同时指定 --apply-migration')
     run = None
     try:
         run = Run(args)
         print('证据目录 {}'.format(run.out), flush=True)
+        if args.reservation_dry_run:
+            plan(run)
+            print('资源预留清单通过服务端试运行')
+            return 0
         result = cases[args.case](run)
         status = result.get('status', 'PASSED') if isinstance(result, dict) else 'PASSED'
         summary = {'case': '1.1.1.' + args.case, 'status': status, 'result': result}
         run.save('summary', summary)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0 if status == 'PASSED' else 2
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+    except KeyboardInterrupt:
+        if run:
+            run.save('failure', {'status': 'INTERRUPTED'})
+        return 130
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
         if run:
             run.save('failure', {'status': 'FAILED', 'error': str(exc)})
         print('测试失败：{}'.format(exc), file=sys.stderr)
