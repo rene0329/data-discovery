@@ -369,7 +369,7 @@ def access_case(run):
     denied_id = run.run_id + '-denied'
     denied = run.save('access-denied', run.api('/api/v1/tasks', payload=payload, token=token,
                                               request_id=denied_id, expected=403))
-    require(denied.get('errorCode') == 'CROSS_DOMAIN_ACCESS_DENIED', '返回的拒绝原因与用例不符')
+    require(denied.get('errorCode') == 'DATASET_ACCESS_DENIED', '返回的拒绝原因与用例不符')
 
     def audit(request_id, action, decision, reason):
         events = run.save('access-audit', run.api('/api/v1/security/access/events',
