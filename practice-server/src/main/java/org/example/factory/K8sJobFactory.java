@@ -458,12 +458,13 @@ public class K8sJobFactory {
                 sourceIp, discoveryPort, encodedDownloadRelPath);
         log.info("执行阶段: 将在集群 '{}' 中创建Job，数据源URL为: {}", bestNode.getClusterId(), dataSourceUrl);
 
-        // Tunnel downloads are shaped at the source. VPC downloads are shaped
-        // for configured peer hosts. Same-node HTTP downloads use other queues.
+        // Center replicas and same-node HTTP downloads have no bandwidth cap.
+        // Cross-node cloud downloads omit the curl cap when the host shapes them.
+        boolean sameNode = sourceNodeName.equals(bestNode.getName());
         boolean hostShaped = discoveryPort == 8080
                 && hostShapedSources.contains(sourceNodeName)
-                && (sourceIp.equals(sourceNodeInfo.getInternalIp()) || hostShapedSources.contains(bestNode.getName()))
-                && !sourceNodeName.equals(bestNode.getName());
+                && (sourceIp.equals(sourceNodeInfo.getInternalIp()) || hostShapedSources.contains(bestNode.getName()));
+        boolean skipCurlLimit = sameNode || "core".equals(sourceNodeInfo.getSiteCode()) || hostShaped;
 
         Job jobToCreate = new JobBuilder()
                 .withApiVersion("batch/v1")
@@ -501,7 +502,7 @@ public class K8sJobFactory {
                 .withImage(initContainerImage)
                 .withImagePullPolicy("IfNotPresent")
                 .withCommand("sh", "-c", buildWgetCommand(selectedDataPath, dataSourceUrl,
-                        hostShaped ? null : resolveAndLogLimitRate(sourceNodeName, bestNode.getName(), jobName, comparisonNode),
+                        skipCurlLimit ? null : resolveAndLogLimitRate(sourceNodeName, bestNode.getName(), jobName, comparisonNode),
                         datasetAccessToken != null && !datasetAccessToken.trim().isEmpty()))
                 .addNewVolumeMount()
                 .withName("shared-data")
