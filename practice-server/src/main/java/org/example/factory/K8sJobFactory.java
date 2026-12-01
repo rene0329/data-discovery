@@ -11,7 +11,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.example.entity.NodeManagement;
 import org.example.entity.RuntimeImage;
 import org.example.service.DataTransferAddressResolver;
-import org.example.service.DataTransferRateLimitService;
 import org.example.service.JobResourceDemand;
 import org.example.service.NodeResourceService;
 import org.example.service.NodeResourceLedger;
@@ -35,7 +34,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -53,20 +51,8 @@ public class K8sJobFactory {
     private final String discoveryService;
     private final String discoveryNamespace;
     private final int discoveryPort;
-    private final String wgetLimitRate;
     private final NodeAvailabilityService nodeAvailabilityService;
     private final DataTransferAddressResolver transferAddresses;
-    private final DataTransferRateLimitService rateLimitConfigurations;
-
-    /** 路径级限速规则，格式见 {@link PathRateLimits}；init() 时解析。 */
-    @Value("${dispatch.job.curl.limit-rate.paths:}")
-    private String limitRatePaths;
-    private PathRateLimits pathRateLimits = PathRateLimits.parse(null);
-
-    @Value("${dispatch.job.curl.limit-rate.host-shaped-sources:}")
-    private String hostShapedSourceNames;
-    private Set<String> hostShapedSources = Collections.emptySet();
-
     @Value("${dispatch.scheduler.weight.cpuFreePct:0.5}")
     private double weightCpuFreePct;
 
@@ -164,23 +150,11 @@ public class K8sJobFactory {
     public K8sJobFactory(String kubeconfigPath, NodeManagementMapper nodeManagementMapper,
                          String clusterDomain, String initContainerImage, String mainContainerImage,
                          String discoveryService, String discoveryNamespace, int discoveryPort,
-                         String wgetLimitRate, int nEpochs, NetworkTopologyService networkTopologyService,
+                         int nEpochs, NetworkTopologyService networkTopologyService,
                          NodeAvailabilityService nodeAvailabilityService) {
         this(kubeconfigPath, nodeManagementMapper, clusterDomain, initContainerImage, mainContainerImage,
-                discoveryService, discoveryNamespace, discoveryPort, wgetLimitRate, nEpochs,
-                networkTopologyService, nodeAvailabilityService, new DataTransferAddressResolver(""), null);
-    }
-
-    /** 测试与兼容构造器：允许显式指定同站点数据传输地址规则。 */
-    public K8sJobFactory(String kubeconfigPath, NodeManagementMapper nodeManagementMapper,
-                         String clusterDomain, String initContainerImage, String mainContainerImage,
-                         String discoveryService, String discoveryNamespace, int discoveryPort,
-                         String wgetLimitRate, int nEpochs, NetworkTopologyService networkTopologyService,
-                         NodeAvailabilityService nodeAvailabilityService,
-                         DataTransferAddressResolver transferAddresses) {
-        this(kubeconfigPath, nodeManagementMapper, clusterDomain, initContainerImage, mainContainerImage,
-                discoveryService, discoveryNamespace, discoveryPort, wgetLimitRate, nEpochs,
-                networkTopologyService, nodeAvailabilityService, transferAddresses, null);
+                discoveryService, discoveryNamespace, discoveryPort, nEpochs,
+                networkTopologyService, nodeAvailabilityService, new DataTransferAddressResolver(""));
     }
 
     @Autowired
@@ -193,12 +167,10 @@ public class K8sJobFactory {
             @Value("${dispatch.data-discovery.service:data-discovery-svc}") String discoveryService,
             @Value("${dispatch.data-discovery.namespace:default}") String discoveryNamespace,
             @Value("${dispatch.data-discovery.port:8080}") int discoveryPort,
-            @Value("${dispatch.job.curl.limit-rate.default:}") String wgetLimitRate,
             @Value("${dispatch.training.n-epochs:15}") int nEpochs,
             NetworkTopologyService networkTopologyService,
             NodeAvailabilityService nodeAvailabilityService,
-            DataTransferAddressResolver transferAddresses,
-            DataTransferRateLimitService rateLimitConfigurations
+            DataTransferAddressResolver transferAddresses
     ) {
         this.kubeconfigPath = kubeconfigPath;
         this.nodeManagementMapper = nodeManagementMapper;
@@ -209,21 +181,13 @@ public class K8sJobFactory {
         this.discoveryService = discoveryService;
         this.discoveryNamespace = discoveryNamespace;
         this.discoveryPort = discoveryPort;
-        this.wgetLimitRate = wgetLimitRate;
         this.nEpochs = nEpochs;
         this.nodeAvailabilityService = nodeAvailabilityService;
         this.transferAddresses = transferAddresses;
-        this.rateLimitConfigurations = rateLimitConfigurations;
     }
 
     @PostConstruct
     public void init() {
-        pathRateLimits = PathRateLimits.parse(limitRatePaths);
-        hostShapedSources = Arrays.stream(hostShapedSourceNames == null ? new String[0] : hostShapedSourceNames.split(","))
-                .map(String::trim)
-                .filter(name -> !name.isEmpty())
-                .collect(Collectors.toSet());
-        log.debug("传输配置: default='{}', paths='{}'", wgetLimitRate, pathRateLimits);
         // --- 优先尝试 In-Cluster 配置（仅当检测到 K8s 环境变量时） ---
         boolean inClusterEnv = System.getenv("KUBERNETES_SERVICE_HOST") != null;
         if (inClusterEnv) {
@@ -324,18 +288,7 @@ public class K8sJobFactory {
                                                      String datasetAccessToken) {
         return createDataProcessingJob(jobName, sourceNodeName, dataFileName, dataFilePath,
                 overrideTargetNode, excludedTargetNode, cpuRequest, memoryRequest,
-                gpuRequest, runtimeImage, datasetAccessToken, null);
-    }
-
-    public JobCreationResult createDataProcessingJob(String jobName, String sourceNodeName,
-                                                     String dataFileName, String dataFilePath,
-                                                     String overrideTargetNode, String excludedTargetNode,
-                                                     Double cpuRequest, Double memoryRequest, Double gpuRequest,
-                                                     RuntimeImage runtimeImage, String datasetAccessToken,
-                                                     String comparisonNode) {
-        return createDataProcessingJob(jobName, sourceNodeName, dataFileName, dataFilePath,
-                overrideTargetNode, excludedTargetNode, cpuRequest, memoryRequest, gpuRequest,
-                runtimeImage, datasetAccessToken, comparisonNode, JobResourceDemand.DEFAULT_EPHEMERAL_STORAGE_GI);
+                gpuRequest, runtimeImage, datasetAccessToken, JobResourceDemand.DEFAULT_EPHEMERAL_STORAGE_GI);
     }
 
     /** Explicit storage request must match the admission coordinator's Pod demand. */
@@ -344,7 +297,7 @@ public class K8sJobFactory {
                                                      String overrideTargetNode, String excludedTargetNode,
                                                      Double cpuRequest, Double memoryRequest, Double gpuRequest,
                                                      RuntimeImage runtimeImage, String datasetAccessToken,
-                                                     String comparisonNode, Double ephemeralStorageGi) {
+                                                     Double ephemeralStorageGi) {
 
         // 未显式传入 runtimeImage 时，不再按数据集文件名猜测训练配置（旧的 training_profile
         // 关键字匹配已随注册中心的 RuntimeImage 体系下线），一律用固定的通用默认值。
@@ -458,14 +411,6 @@ public class K8sJobFactory {
                 sourceIp, discoveryPort, encodedDownloadRelPath);
         log.info("执行阶段: 将在集群 '{}' 中创建Job，数据源URL为: {}", bestNode.getClusterId(), dataSourceUrl);
 
-        // Center replicas and same-node HTTP downloads have no bandwidth cap.
-        // Cross-node cloud downloads omit the curl cap when the host shapes them.
-        boolean sameNode = sourceNodeName.equals(bestNode.getName());
-        boolean hostShaped = discoveryPort == 8080
-                && hostShapedSources.contains(sourceNodeName)
-                && (sourceIp.equals(sourceNodeInfo.getInternalIp()) || hostShapedSources.contains(bestNode.getName()));
-        boolean skipCurlLimit = sameNode || "core".equals(sourceNodeInfo.getSiteCode()) || hostShaped;
-
         Job jobToCreate = new JobBuilder()
                 .withApiVersion("batch/v1")
                 .withKind("Job")
@@ -502,7 +447,6 @@ public class K8sJobFactory {
                 .withImage(initContainerImage)
                 .withImagePullPolicy("IfNotPresent")
                 .withCommand("sh", "-c", buildWgetCommand(selectedDataPath, dataSourceUrl,
-                        skipCurlLimit ? null : resolveAndLogLimitRate(sourceNodeName, bestNode.getName(), jobName, comparisonNode),
                         datasetAccessToken != null && !datasetAccessToken.trim().isEmpty()))
                 .addNewVolumeMount()
                 .withName("shared-data")
@@ -601,52 +545,8 @@ public class K8sJobFactory {
     }
 
     /** 解析限速；详细配置仅写入 DEBUG 日志。 */
-    private String resolveAndLogLimitRate(String srcNode, String destNode, String jobName, String comparisonNode) {
-        String rate;
-        if (rateLimitConfigurations != null) {
-            DataTransferRateLimitService.Resolution resolution = comparisonNode == null ? rateLimitConfigurations.resolve(srcNode, destNode)
-                    : rateLimitConfigurations.resolve(srcNode, destNode, comparisonNode);
-            rate = resolution.getRate();
-            log.debug("Job '{}' 传输配置: {} → {} = '{}' ({} v{}, bandwidth={}Mbps, target={})",
-                    jobName, srcNode, destNode, rate != null ? rate : "(未配置)",
-                    resolution.getSource(), resolution.getVersion(),
-                    resolution.getBasisBandwidthMbps() == null ? "-" : resolution.getBasisBandwidthMbps(),
-                    resolution.getTargetRatio() == null ? "-" : resolution.getTargetRatio());
-        } else {
-            rate = resolveLimitRate(srcNode, destNode);
-            log.debug("Job '{}' 传输配置: {} → {} = '{}'", jobName, srcNode, destNode,
-                    rate != null ? rate : "(未配置)");
-        }
-        return rate;
-    }
-
-    /**
-     * 根据源节点和目标节点解析应使用的 --limit-rate 字符串。
-     * 优先级: 路径级配置 > 全局配置 > 不限速。
-     */
-    private String resolveLimitRate(String srcNode, String destNode) {
-        String pathRate = srcNode == null || destNode == null ? null : pathRateLimits.resolve(srcNode, destNode);
-        if (pathRate != null) return pathRate;
-        return isValidRate(wgetLimitRate) ? wgetLimitRate : null;
-    }
-
-    private boolean isValidRate(String rate) {
-        return rate != null && !rate.isEmpty() && !"0".equals(rate);
-    }
-
-    /**
-     * 构建 init container curl 命令（curlimages/curl 镜像，原生支持 --limit-rate）。
-     * 使用 curl --write-out '%{time_total}' 获取微秒级传输时间，精度 ~1ms，
-     * 避免依赖 /proc/uptime（仅 10ms 精度）。
-     * 在 stdout 输出 TRANSFER_MS=<ms>，供 Java 从 pod 日志中提取。
-     */
-    private String buildWgetCommand(String destPath, String srcUrl, String limitRate) {
-        return buildWgetCommand(destPath, srcUrl, limitRate, false);
-    }
-
-    private String buildWgetCommand(String destPath, String srcUrl, String limitRate,
-                                    boolean includeAuthorization) {
-        String limitRateArg = isValidRate(limitRate) ? " --limit-rate " + limitRate : "";
+    /** Build the download command and report timing, size and checksum for execution evidence. */
+    private String buildWgetCommand(String destPath, String srcUrl, boolean includeAuthorization) {
         String authorizationArg = includeAuthorization
                 ? " -H \"Authorization: Bearer ${DATASET_ACCESS_TOKEN}\"" : "";
         String reliabilityArgs = " --connect-timeout " + Math.max(1, curlConnectTimeoutSeconds)
@@ -657,7 +557,7 @@ public class K8sJobFactory {
                 + " --speed-limit " + Math.max(1, curlSpeedLimitBytes)
                 + " --speed-time " + Math.max(1, curlSpeedTimeSeconds);
         return "mkdir -p \"$(dirname '" + destPath + "')\" && "
-                + "_t=$(curl -fsSL" + reliabilityArgs + limitRateArg + authorizationArg
+                + "_t=$(curl -fsSL" + reliabilityArgs + authorizationArg
                 + " -o '" + destPath + "' --write-out '%{time_total}' '" + srcUrl + "') && "
                 + "_bytes=$(wc -c < '" + destPath + "' | tr -d ' ') && "
                 + "_checksum=$(sha256sum '" + destPath + "' | awk '{print $1}') && "

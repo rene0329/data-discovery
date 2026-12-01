@@ -228,8 +228,7 @@ public class K8sTaskOrchestratorService {
 
     private long advanceDurableKubernetesJob(DurableTaskJob row, String type, NodeManagement source,
             DataManagement dataInfo, Long datasetId, RuntimeImage image, Double gpu,
-            AtomicReference<String> selectedNode, AtomicReference<JobExecutionEvidence> evidenceOut,
-            String comparisonNode) {
+            AtomicReference<String> selectedNode, AtomicReference<JobExecutionEvidence> evidenceOut) {
         KubernetesClient client = durableScheduling.client(row);
         Job job = client.batch().v1().jobs().inNamespace("default").withName(row.getJobName()).get();
         String inputPath;
@@ -244,7 +243,7 @@ public class K8sTaskOrchestratorService {
             row.setCredentialRefreshedAt(DurableTaskSchedulingService.now()); durableScheduling.save(row);
             JobCreationResult created = k8sJobFactory.createDataProcessingJob(row.getJobName(), source.getNodeName(),
                     dataInfo.getDataName(), dataInfo.getFilePath(), row.getTargetNode(), null,
-                    row.getCpu(), row.getMemoryGi(), row.getGpu(), image, token, row.getComparisonNode(), row.getEphemeralStorageGi());
+                    row.getCpu(), row.getMemoryGi(), row.getGpu(), image, token, row.getEphemeralStorageGi());
             Job spec = new JobBuilder(created.getJob()).editOrNewMetadata()
                     .addToLabels(InterruptedTaskRecovery.TASK_LABEL, row.getTaskId().toString())
                     .addToLabels("topic4.io/compute-job-id", row.getId().toString()).endMetadata()
@@ -868,11 +867,7 @@ public class K8sTaskOrchestratorService {
                 ? overrides.getGpu() : dataset.getRequiredGpu();
         String jobType = TaskV1Service.MODE_IN_PLACE.equals(executionMode) ? "in-place" : "centralized";
         long preparationMs = executeJobAndMeasureInitContainer(taskId, jobType, sourceNode,
-                targetNodeName, null, dataInfo, datasetId, image, gpu, selectedNodeOut, evidenceOut,
-                planned != null && planned.isFound()
-                        && (TaskV1Service.MODE_CENTRALIZED.equals(executionMode)
-                            || targetNodeName.equals(resolveCentralNodeName()))
-                        ? planned.getComputeNode().getNodeName() : null);
+                targetNodeName, null, dataInfo, datasetId, image, gpu, selectedNodeOut, evidenceOut);
         if (preparationMs < 0 || evidenceOut.get() == null) return null;
         JobExecutionEvidence evidence = evidenceOut.get();
         if (!targetNodeName.equals(evidence.nodeName)) {
@@ -998,21 +993,9 @@ public class K8sTaskOrchestratorService {
                                                    Double gpuRequest,
                                                    AtomicReference<String> selectedNodeOut,
                                                    AtomicReference<JobExecutionEvidence> evidenceOut) {
-        return executeJobAndMeasureInitContainer(taskId, type, sourceNodeInfo, targetNode,
-                excludedTargetNode, dataInfo, registeredDatasetId, runtimeImage, gpuRequest,
-                selectedNodeOut, evidenceOut, null);
-    }
-
-    private long executeJobAndMeasureInitContainer(Integer taskId, String type,
-                                                   NodeManagement sourceNodeInfo, String targetNode,
-                                                   String excludedTargetNode, DataManagement dataInfo,
-                                                   Long registeredDatasetId, RuntimeImage runtimeImage,
-                                                   Double gpuRequest, AtomicReference<String> selectedNodeOut,
-                                                   AtomicReference<JobExecutionEvidence> evidenceOut,
-                                                   String comparisonNode) {
         if (durableContext.get() != null) {
             return advanceDurableKubernetesJob(durableContext.get(), type, sourceNodeInfo, dataInfo,
-                    registeredDatasetId, runtimeImage, gpuRequest, selectedNodeOut, evidenceOut, comparisonNode);
+                    registeredDatasetId, runtimeImage, gpuRequest, selectedNodeOut, evidenceOut);
         }
         String dataNameForJob = dataInfo.getDataName() == null
                 ? "dataset"
@@ -1037,15 +1020,10 @@ public class K8sTaskOrchestratorService {
                 accessToken = issueReadToken(taskId, jobName, registeredDatasetId,
                         dataInfo, sourceNodeInfo);
 
-                JobCreationResult jobResult = comparisonNode == null
-                        ? k8sJobFactory.createDataProcessingJob(jobName, sourceNodeInfo.getNodeName(),
-                                dataInfo.getDataName(), dataInfo.getFilePath(), targetNode, excludedTargetNode,
-                                dataInfo.getRequiredCpu(), dataInfo.getRequiredMemory(), gpuRequest,
-                                runtimeImage, accessToken)
-                        : k8sJobFactory.createDataProcessingJob(jobName, sourceNodeInfo.getNodeName(),
-                                dataInfo.getDataName(), dataInfo.getFilePath(), targetNode, excludedTargetNode,
-                                dataInfo.getRequiredCpu(), dataInfo.getRequiredMemory(), gpuRequest,
-                                runtimeImage, accessToken, comparisonNode);
+                JobCreationResult jobResult = k8sJobFactory.createDataProcessingJob(jobName,
+                        sourceNodeInfo.getNodeName(), dataInfo.getDataName(), dataInfo.getFilePath(),
+                        targetNode, excludedTargetNode, dataInfo.getRequiredCpu(), dataInfo.getRequiredMemory(),
+                        gpuRequest, runtimeImage, accessToken);
 
                 client = jobResult.getClient();
                 Job job = new JobBuilder(jobResult.getJob())

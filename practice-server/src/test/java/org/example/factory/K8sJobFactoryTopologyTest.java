@@ -42,7 +42,7 @@ class K8sJobFactoryTopologyTest {
         when(edges.selectAllMetrics()).thenReturn(Arrays.asList(accessLink, edge(1, 3, 8, 60), edge(1, 6, 30, 40)));
         NetworkTopologyService topology = new NetworkTopologyService(edges, nodes, availability, 1800);
         factory = new K8sJobFactory("unused", nodes, "cluster.local",
-                "curl:test", "python:test", "discovery", "default", 8080, "", 1, topology, availability);
+                "curl:test", "python:test", "discovery", "default", 8080, 1, topology, availability);
         Map<String, KubernetesClient> clients = (Map<String, KubernetesClient>) ReflectionTestUtils.getField(factory, "clusterClients");
         KubernetesClient client = mock(KubernetesClient.class);
         io.fabric8.kubernetes.client.dsl.NonNamespaceOperation<io.fabric8.kubernetes.api.model.Node,
@@ -91,7 +91,7 @@ class K8sJobFactoryTopologyTest {
     @Test
     void dataPreparationCommandEmitsMeasuredBytesAndSha256() {
         String command = ReflectionTestUtils.invokeMethod(factory, "buildWgetCommand",
-                "/data/test.npz", "http://source/test.npz", "");
+                "/data/test.npz", "http://source/test.npz", false);
 
         assertNotNull(command);
         assertTrue(command.contains("wc -c"));
@@ -145,7 +145,7 @@ class K8sJobFactoryTopologyTest {
         when(nodes.selectAllNodes()).thenReturn(Arrays.asList(center, sh3, sh1));
         when(edges.selectAllMetrics()).thenReturn(Arrays.asList(edge(5, 11, 1, 1000), edge(3, 5, 15, 100)));
         K8sJobFactory lanFactory = new K8sJobFactory("unused", nodes, "cluster.local",
-                "curl:test", "python:test", "discovery", "default", 8080, "", 1,
+                "curl:test", "python:test", "discovery", "default", 8080, 1,
                 new NetworkTopologyService(edges, nodes, availability, 1800), availability,
                 new DataTransferAddressResolver("cluster-sh-1:172.28.241.199,cluster-sh-3:172.28.241.196"));
         @SuppressWarnings("unchecked")
@@ -164,37 +164,8 @@ class K8sJobFactoryTopologyTest {
         assertTrue(centralized.contains("'http://10.0.0.5:8080/data-discovery/download/dataset/test.npz'"));
         assertFalse(inPlace.contains("--limit-rate"));
 
-        ReflectionTestUtils.setField(lanFactory, "pathRateLimits",
-                PathRateLimits.parse("*->master-215=2560k,*->master-40=1536k,*->cluster-sh-1=1408k"));
-        String limited = lanFactory.createDataProcessingJob("centralized-job", "cluster-sh-3", "test.npz",
-                "/dataset/test.npz", "master-40", null, 0.5, 1.0)
-                .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
-        String local = lanFactory.createDataProcessingJob("in-place-job", "cluster-sh-3", "test.npz",
-                "/dataset/test.npz", "cluster-sh-1", null, 0.5, 1.0)
-                .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
-        assertTrue(limited.contains(" --limit-rate 1536k"));
-        assertTrue(local.contains(" --limit-rate 1408k"));
-
-        ReflectionTestUtils.setField(lanFactory, "hostShapedSources",
-                java.util.Collections.singleton("cluster-sh-3"));
-        String hostShaped = lanFactory.createDataProcessingJob("host-shaped-job", "cluster-sh-3", "test.npz",
-                "/dataset/test.npz", "master-40", null, 0.5, 1.0)
-                .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
-        assertTrue(hostShaped.contains("'http://10.0.0.5:8080/data-discovery/download/dataset/test.npz'"));
-        assertFalse(hostShaped.contains("--limit-rate"));
-
-        ReflectionTestUtils.setField(lanFactory, "hostShapedSources",
-                new java.util.HashSet<>(Arrays.asList("cluster-sh-3", "cluster-sh-1")));
-        String shapedVpc = lanFactory.createDataProcessingJob("vpc-job", "cluster-sh-3", "test.npz",
-                "/dataset/test.npz", "cluster-sh-1", null, 0.5, 1.0)
-                .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
-        assertTrue(shapedVpc.contains("'http://172.28.241.196:8080/data-discovery/download/dataset/test.npz'"));
-        assertFalse(shapedVpc.contains("--limit-rate"));
-
+        assertFalse(centralized.contains("--limit-rate"));
         center.setSiteCode("core");
-        ReflectionTestUtils.setField(lanFactory, "hostShapedSources", Collections.emptySet());
-        ReflectionTestUtils.setField(lanFactory, "pathRateLimits", PathRateLimits.parse("*->*=1408k"));
-
         String centerReplica = lanFactory.createDataProcessingJob("center-source-job", "master-40", "test.npz",
                 "/dataset/test.npz", "cluster-sh-1", null, 0.5, 1.0)
                 .getJob().getSpec().getTemplate().getSpec().getInitContainers().get(0).getCommand().get(2);
@@ -211,7 +182,7 @@ class K8sJobFactoryTopologyTest {
     void everyContainerHasCpuMemoryAndStorageBoundsMatchingAdmissionDemand() {
         JobCreationResult result = factory.createDataProcessingJob("bounded-job", "cluster-hz-1",
                 "test.npz", "/dataset/test.npz", "cluster-bj-1", null,
-                2.0, 4.0, 1.0, null, "token", null, 30.0);
+                2.0, 4.0, 1.0, null, "token", 30.0);
         io.fabric8.kubernetes.api.model.PodSpec spec = result.getJob().getSpec().getTemplate().getSpec();
         List<Container> all = new java.util.ArrayList<>(spec.getInitContainers());
         all.addAll(spec.getContainers());

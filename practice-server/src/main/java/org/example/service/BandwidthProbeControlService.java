@@ -1,19 +1,16 @@
 package org.example.service;
 
-import lombok.extern.slf4j.Slf4j;
-import org.example.entity.DataTransferRateLimitConfiguration;
-import org.example.mapper.DataTransferRateLimitMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
-@Slf4j
 public class BandwidthProbeControlService {
-    private final DataTransferRateLimitMapper configurations;
+    private final boolean enabled;
     private final ActiveDataTransferRegistry activeTransfers;
 
-    public BandwidthProbeControlService(DataTransferRateLimitMapper configurations,
+    public BandwidthProbeControlService(@Value("${app.network.bandwidth-probe.enabled:false}") boolean enabled,
                                         ActiveDataTransferRegistry activeTransfers) {
-        this.configurations = configurations;
+        this.enabled = enabled;
         this.activeTransfers = activeTransfers;
     }
 
@@ -22,15 +19,6 @@ public class BandwidthProbeControlService {
                 || targetNode == null || targetNode.trim().isEmpty()) {
             return Decision.denied(false, "INVALID_LINK", activeTransfers.activeTransferCount());
         }
-        final DataTransferRateLimitConfiguration configuration;
-        try {
-            configuration = configurations.findCurrent();
-        } catch (RuntimeException ex) {
-            log.warn("读取带宽探测开关失败，拒绝主动探测: {}", ex.getMessage());
-            return Decision.denied(false, "CONFIG_UNAVAILABLE", activeTransfers.activeTransferCount());
-        }
-        boolean enabled = configuration != null
-                && Boolean.TRUE.equals(configuration.getBandwidthProbeEnabled());
         if (!enabled) {
             return Decision.denied(false, "DISABLED", activeTransfers.activeTransferCount());
         }

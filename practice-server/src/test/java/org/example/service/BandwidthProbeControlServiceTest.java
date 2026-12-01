@@ -1,8 +1,6 @@
 package org.example.service;
 
-import org.example.entity.DataTransferRateLimitConfiguration;
 import org.example.entity.NodeManagement;
-import org.example.mapper.DataTransferRateLimitMapper;
 import org.example.mapper.NodeManagementMapper;
 import org.junit.jupiter.api.Test;
 
@@ -19,14 +17,10 @@ import static org.mockito.Mockito.when;
 class BandwidthProbeControlServiceTest {
     @Test
     void probeSwitchIsOffByDefault() {
-        DataTransferRateLimitMapper configurations = mock(DataTransferRateLimitMapper.class);
         ActiveDataTransferRegistry registry = mock(ActiveDataTransferRegistry.class);
-        DataTransferRateLimitConfiguration configuration = new DataTransferRateLimitConfiguration();
-        configuration.setBandwidthProbeEnabled(false);
-        when(configurations.findCurrent()).thenReturn(configuration);
 
         BandwidthProbeControlService.Decision decision =
-                new BandwidthProbeControlService(configurations, registry).decide("node-a", "node-b");
+                new BandwidthProbeControlService(false, registry).decide("node-a", "node-b");
 
         assertFalse(decision.isPermitted());
         assertEquals("DISABLED", decision.getReason());
@@ -34,10 +28,6 @@ class BandwidthProbeControlServiceTest {
 
     @Test
     void enabledProbeSkipsABusyRouteAndAllowsAnIdleLink() {
-        DataTransferRateLimitMapper configurations = mock(DataTransferRateLimitMapper.class);
-        DataTransferRateLimitConfiguration configuration = new DataTransferRateLimitConfiguration();
-        configuration.setBandwidthProbeEnabled(true);
-        when(configurations.findCurrent()).thenReturn(configuration);
 
         NodeManagementMapper nodes = mock(NodeManagementMapper.class);
         NetworkTopologyService topology = mock(NetworkTopologyService.class);
@@ -54,7 +44,7 @@ class BandwidthProbeControlServiceTest {
         when(topology.pathsFrom(1)).thenReturn(paths);
         ActiveDataTransferRegistry registry = new ActiveDataTransferRegistry(nodes, topology);
         registry.begin("job-1", "source", "target");
-        BandwidthProbeControlService service = new BandwidthProbeControlService(configurations, registry);
+        BandwidthProbeControlService service = new BandwidthProbeControlService(true, registry);
 
         BandwidthProbeControlService.Decision busy = service.decide("source", "gateway");
         BandwidthProbeControlService.Decision idle = service.decide("other-a", "other-b");

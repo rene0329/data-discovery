@@ -65,7 +65,7 @@ class DurableJobExecutionTest {
                 .addNewContainer().withName("processing-container").addNewEnv().withName("DATA_PATH").withValue("/data/test.npz")
                 .endEnv().endContainer().endSpec().endTemplate().endSpec().build();
         when(factory.createDataProcessingJob(anyString(),anyString(),anyString(),anyString(),anyString(),isNull(),
-                any(),any(),any(),same(image),anyString(),any(),any())).thenReturn(new JobCreationResult(spec,client,"node-a","/data/test.npz"));
+                any(),any(),any(),same(image),anyString(),any())).thenReturn(new JobCreationResult(spec,client,"node-a","/data/test.npz"));
     }
     K8sTaskOrchestratorService runner() {
         K8sTaskOrchestratorService runner=new K8sTaskOrchestratorService(mock(DataManagementMapper.class),nodes,tasks,

@@ -203,24 +203,9 @@ public class DurableTaskSchedulingService {
                         .filter(p -> ledger.fits(p.getComputeNode(),wanted)).findFirst().orElse(null);
                 candidateLogger.report(row,options,ledger,wanted,selected);
                 if(selected==null) { waiting(row,"候选节点CPU、内存、GPU或临时存储不足，等待资源释放"); continue; }
-                TaskManagement task=tasks.getTaskByTaskId(row.getTaskId());
-                if(task!=null && TaskV1Service.MODE_COMPARISON.equals(task.getExecutionMode())
-                        && TaskV1Service.MODE_CENTRALIZED.equals(row.getExecutionMode())) {
-                    DurableTaskJob reference=jobs.listByTask(row.getTaskId()).stream()
-                            .filter(j -> j.getDatasetId().equals(row.getDatasetId()) && TaskV1Service.MODE_IN_PLACE.equals(j.getExecutionMode()))
-                            .findFirst().orElse(null);
-                    if(reference==null || reference.getTargetNode()==null || "WAITING".equals(reference.getState())) {
-                        if(reference!=null && reference.terminal()) fail(row,"原位作业未获得有效放置，无法确定对比传输基准");
-                        else waiting(row,"等待原位作业确定对比传输基准节点");
-                        continue;
-                    }
-                    row.setComparisonNode(reference.getTargetNode());
-                }
                 if(!"EXTERNAL".equals(row.getExecutionMode())) row.setReplicaId(selected.getReplica().getReplicaId());
                 row.setTargetNode(selected.getComputeNode().getNodeName()); row.setClusterId(selected.getComputeNode().getCluster());
                 row.setState("SUBMITTING"); row.setWaitingReason(null);
-                if(TaskV1Service.MODE_IN_PLACE.equals(row.getExecutionMode())
-                        && row.getTargetNode().equals(orchestrator.getObject().resolveCentralNodeName())) row.setComparisonNode(row.getTargetNode());
                 row.setJobName("t4-"+row.getTaskId()+"-"+row.getId()+"-"+row.getAttempt());
                 row.setSubmittedAt(null); jobs.update(row); // identity commits BEFORE an API request can reach Kubernetes
                 if("EXTERNAL".equals(row.getExecutionMode()) && row.getAssignmentId()!=null)

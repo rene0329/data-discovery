@@ -104,18 +104,12 @@ dispatch:
       main: python:3.9-slim # 对应 K8sJobFactory 中的 @Value("${dispatch.job.image.main}")
     curl:
       connect-timeout-seconds: 5
-      # 4 GiB 验收文件在默认 2048k 限速下约需 2048 秒，需覆盖完整传输。
+      # 为大文件传输保留足够时间。
       max-time-seconds: 2700
       retry-count: 3
       retry-delay-seconds: 2
       speed-limit-bytes: 1024
       speed-time-seconds: 30
-      limit-rate:
-        # 不设全局默认限速：数据搬运耗时反映实际网络路径。
-        # 路径级限速："源节点->目标节点=速率"，逗号分隔，* 匹配任意节点，按顺序取第一条匹配；
-        # 速率写法同 curl --limit-rate（如 1536k、2M）。由部署环境变量给出。
-        paths: ${DISPATCH_JOB_CURL_LIMIT_RATE_PATHS:}
-        host-shaped-sources: ${DISPATCH_JOB_CURL_LIMIT_RATE_HOST_SHAPED_SOURCES:}
     active-deadline-seconds: 3600
     ttl-seconds-after-finished: 300
   central-node:

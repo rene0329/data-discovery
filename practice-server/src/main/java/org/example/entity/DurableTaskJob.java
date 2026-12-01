@@ -19,7 +19,6 @@ public class DurableTaskJob {
     private Long replicaId;
     private String targetNode;
     private String clusterId;
-    private String comparisonNode;
     private Double cpu;
     private Double memoryGi;
     private Double gpu;
