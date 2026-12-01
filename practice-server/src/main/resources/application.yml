@@ -231,7 +231,7 @@ app:
     site-uplinks: shenzhen:master-215,hangzhou:master-141
     # Private (VPC) addresses of edge nodes (node:ip). internal_ip is the SSH-TUN address, which
     # routes even same-site transfers through the hub; two listed nodes of the same site use these.
-    lan-addresses: cluster-sh-1:172.28.241.199,cluster-sh-2:172.28.241.198,cluster-sh-3:172.28.241.196,cluster-sz-1:172.28.225.69,cluster-sz-2:172.28.225.70,cluster-sz-3:172.28.225.68,cluster-bj-1:172.28.115.14,cluster-bj-2:172.28.115.13
+    lan-addresses: cluster-sh-1:172.28.241.199,cluster-sh-2:172.28.241.198,cluster-sh-3:172.28.241.200,cluster-sz-1:172.28.225.69,cluster-sz-2:172.28.225.70,cluster-sz-3:172.28.225.68,cluster-bj-1:172.28.115.14,cluster-bj-2:172.28.115.13
   runtime-image:
     verify-namespace: ${APP_RUNTIME_IMAGE_VERIFY_NAMESPACE:topic4-1}
     verify-timeout-seconds: 3600
