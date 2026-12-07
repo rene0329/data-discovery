@@ -71,7 +71,7 @@ spec:
             - name: PROBE_INITIAL_DELAY_MS
               value: "30000"
             - name: PROBE_NODE_LAN_IP_OVERRIDES
-              value: cluster-bj-1=172.28.115.14,cluster-bj-2=172.28.115.13,cluster-sh-1=172.28.241.199,cluster-sh-2=172.28.241.198,cluster-sh-3=172.28.241.196,cluster-sz-1=172.28.225.69,cluster-sz-2=172.28.225.70,cluster-sz-3=172.28.225.68
+              value: cluster-bj-1=172.28.115.14,cluster-bj-2=172.28.115.13,cluster-sh-1=172.28.241.199,cluster-sh-2=172.28.241.198,cluster-sh-3=172.28.241.200,cluster-sz-1=172.28.225.69,cluster-sz-2=172.28.225.70,cluster-sz-3=172.28.225.68
           ports:
             - name: iperf3
               containerPort: 5201
