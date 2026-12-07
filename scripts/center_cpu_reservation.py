@@ -1,4 +1,4 @@
-"""Temporary Kubernetes CPU reservations for the historical TJTC case 39."""
+"""Temporary Kubernetes CPU reservations for the historical case 39."""
 from contextlib import contextmanager
 from decimal import Decimal, ROUND_FLOOR
 import json

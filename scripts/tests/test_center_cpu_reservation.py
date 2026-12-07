@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import tjtc_reservation as reservation
+import center_cpu_reservation as reservation
 
 
 class ReservationTest(unittest.TestCase):

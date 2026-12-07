@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run TJTC 1.1.1.37–1.1.1.42 through the platform HTTP API."""
+"""Run 1.1.1.37–1.1.1.42 through the platform HTTP API."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -15,7 +15,7 @@ from urllib.request import Request, build_opener
 from uuid import uuid4
 
 from tc42_api import NoRedirect, login, positive
-from tjtc_reservation import interrupt_on_term, plan, reserve_center, wait_for_binding
+from center_cpu_reservation import interrupt_on_term, plan, reserve_center, wait_for_binding
 
 
 BASELINE = {
@@ -52,7 +52,7 @@ class Run:
             url.username or url.password or url.query or url.fragment), '请输入平台 HTTP(S) 根 URL')
         self.opener = build_opener(NoRedirect())
         self.token = os.getenv('TOPIC4_TOKEN') or login(self.opener, self.base, 30)
-        self.run_id = 'tjtc-' + options.case + '-' + uuid4().hex
+        self.run_id = 'acceptance-' + options.case + '-' + uuid4().hex
         self.out = Path(options.output or self.run_id)
         self.out.mkdir(mode=0o700)
         self.sequence = 0
