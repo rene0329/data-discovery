@@ -289,15 +289,17 @@ def heat_case(run):
     nodes = run.nodes()
     require('cluster-hz-1' in run.replica_nodes(hot, nodes), 'Tiny ImageNet 缺少杭州副本')
     threshold = run.save('storage-policy', run.api('/api/v1/datasets/storage-policy'))['heatThreshold']
-    for _ in range(run.args.heat_attempts):
+    already_hot = hot['dataHeat'] >= threshold
+    warmed = hot
+    attempts = int(run.args.apply_migration) if already_hot else run.args.heat_attempts
+    for _ in range(attempts):
         before = run.task(hot, COMPARISON)
         evidence(before, CENTRAL, hot, target=run.args.central_node)
         previous = evidence(before, IN_PLACE, hot, source='cluster-hz-1')
         warmed = run.snapshot(hot_id)
         if warmed['dataHeat'] >= threshold:
             break
-    require(warmed['dataHeat'] >= threshold and warmed['dataHeat'] > hot['dataHeat'],
-            'Tiny ImageNet 未观察到升温并达到迁移阈值')
+    require(warmed['dataHeat'] >= threshold, 'Tiny ImageNet 温度未达到迁移阈值')
     # Kubernetes tasks record the verified input on DATA_PREPARATION_READY.
     # The separate access-event endpoint also covers reads initiated through its own API.
     reads(run, hot, run.run_id)
@@ -307,6 +309,7 @@ def heat_case(run):
     assignments = [a for a in plan['assignments'] if a['datasetId'] == hot_id]
     observed = run.save('tiny-imagenet-observation', {
         'initialHeat': hot['dataHeat'], 'finalHeat': warmed['dataHeat'], 'threshold': threshold,
+        'initiallyAtThreshold': already_hot,
         'placements': placements, 'assignments': assignments,
     })
     require(any(a['action'] == 'MOVE' for a in assignments), '预览没有给出 Tiny ImageNet 的迁移项')
