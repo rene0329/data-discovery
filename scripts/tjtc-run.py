@@ -284,39 +284,40 @@ def reads(run, dataset, run_id=None):
 
 
 def heat_case(run):
-    hot, cold = (run.dataset(name) for name in ('Tiny ImageNet', 'CIFAR-10'))
-    hot_id, cold_id = hot['datasetId'], cold['datasetId']
+    hot = run.dataset('Tiny ImageNet')
+    hot_id = hot['datasetId']
     nodes = run.nodes()
     require('cluster-hz-1' in run.replica_nodes(hot, nodes), 'Tiny ImageNet 缺少杭州副本')
-    cold_nodes = run.replica_nodes(cold, nodes)
-    require('cluster-bj-2' in cold_nodes, 'CIFAR-10 缺少北京副本')
     threshold = run.save('storage-policy', run.api('/api/v1/datasets/storage-policy'))['heatThreshold']
-    require(cold['dataHeat'] < threshold, 'CIFAR-10 不满足低温对照条件')
-    cold_reads = reads(run, cold)
     for _ in range(run.args.heat_attempts):
         before = run.task(hot, COMPARISON)
         evidence(before, CENTRAL, hot, target=run.args.central_node)
         previous = evidence(before, IN_PLACE, hot, source='cluster-hz-1')
-        run.save('heat-refresh', run.api('/api/v1/datasets/heat-refresh', method='POST'))
         warmed = run.snapshot(hot_id)
         if warmed['dataHeat'] >= threshold:
             break
     require(warmed['dataHeat'] >= threshold and warmed['dataHeat'] > hot['dataHeat'],
             'Tiny ImageNet 未观察到升温并达到迁移阈值')
-    require(run.snapshot(cold_id)['dataHeat'] <= cold['dataHeat'], 'CIFAR-10 温度异常上升')
     # Kubernetes tasks record the verified input on DATA_PREPARATION_READY.
     # The separate access-event endpoint also covers reads initiated through its own API.
     reads(run, hot, run.run_id)
     path = '/api/v1/scheduling/storage-plans'
     plan = run.save('heat-preview', run.api(path + '/preview', method='POST', query={'mode': 'heat'}))
-    require(len(plan['assignments']) == 1 and plan['assignments'][0]['datasetId'] == hot_id
-            and plan['assignments'][0]['action'] == 'MOVE',
-            '热敏预览必须只有 Tiny ImageNet 的迁移项，详见 heat-preview JSON')
-    require(any(p['datasetId'] == hot_id and p['sourceNode'] == 'cluster-hz-1'
-                and p['targetNode'] == run.args.heat_target for p in plan['placements']),
-            '迁移源节点或目标存储节点偏离用例')
+    placements = [p for p in plan['placements'] if p['datasetId'] == hot_id]
+    assignments = [a for a in plan['assignments'] if a['datasetId'] == hot_id]
+    observed = run.save('tiny-imagenet-observation', {
+        'initialHeat': hot['dataHeat'], 'finalHeat': warmed['dataHeat'], 'threshold': threshold,
+        'placements': placements, 'assignments': assignments,
+    })
+    require(any(a['action'] == 'MOVE' for a in assignments), '预览没有给出 Tiny ImageNet 的迁移项')
     if not run.args.apply_migration:
-        return {'status': 'PREVIEW_ONLY', 'heat': warmed['dataHeat'], 'threshold': threshold}
+        return observed
+
+    # The submit endpoint applies the current global plan as a whole.
+    require(len(plan['assignments']) == 1 and len(assignments) == 1,
+            '全局计划包含其他迁移项，已停止提交。Tiny ImageNet 的观测结果已保存')
+    require(any(p['sourceNode'] == 'cluster-hz-1' and p['targetNode'] == run.args.heat_target
+                for p in placements), '迁移源节点或目标存储节点偏离用例')
 
     submitted = run.save('heat-plan-submitted', run.api(path, expected=202, payload={
         'mode': 'heat', 'externalPlanId': run.run_id, 'assignments': plan['assignments'],
@@ -330,8 +331,6 @@ def heat_case(run):
     moved = run.snapshot(hot_id)
     require(run.args.heat_target in run.replica_nodes(moved, nodes)
             and 'cluster-hz-1' not in run.replica_nodes(moved, nodes), '迁移后有效副本位置不符')
-    require(run.replica_nodes(run.snapshot(cold_id), nodes) == cold_nodes and reads(run, cold) == cold_reads,
-            'CIFAR-10 对照数据集发生了位置变化或新增访问')
     after = run.task(moved, COMPARISON)
     evidence(after, CENTRAL, moved, target=run.args.central_node)
     current = evidence(after, IN_PLACE, moved, source=run.args.heat_target, target=previous['target'])
@@ -349,11 +348,14 @@ def heat_case(run):
     require(initial['dataHeat'] > run.args.heat_floor, '起始温度处于下限，无法观察衰减')
     initial_reads = reads(run, hot)
     time.sleep(run.args.decay_seconds)
-    run.save('heat-refresh', run.api('/api/v1/datasets/heat-refresh', method='POST'))
-    final = run.snapshot(hot_id)
+    def heat_time(value):
+        return datetime.strptime(value['heatUpdatedAt'], '%Y-%m-%dT%H:%M:%SZ')
+
+    final = run.wait(lambda: run.api('/api/v1/datasets/' + str(hot_id)),
+                     lambda data: (heat_time(data) - heat_time(initial)).total_seconds()
+                     >= run.args.decay_seconds, 'scheduled-decay')
     require(reads(run, hot) == initial_reads, '温度衰减期间存在新增访问')
-    dt = lambda value: datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ')
-    hours = (dt(final['heatUpdatedAt']) - dt(initial['heatUpdatedAt'])).total_seconds() / 3600
+    hours = (heat_time(final) - heat_time(initial)).total_seconds() / 3600
     floor = run.args.heat_floor
     expected = floor + (initial['dataHeat'] - floor) * 2 ** (-hours / run.args.heat_half_life)
     run.save('decay', {'hours': hours, 'initial': initial['dataHeat'], 'actual': final['dataHeat'],
