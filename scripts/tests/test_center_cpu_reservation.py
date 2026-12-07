@@ -34,7 +34,7 @@ class ReservationTest(unittest.TestCase):
             self.run_info.save.side_effect = lambda label, data: data
             with reservation.reserve_center(self.run_info):
                 reservation.wait_for_binding(self.run_info, '/api/v1/tasks/123')
-            self.assertEqual(kubectl.call_args[0][1:6],
+            self.assertEqual(kubectl.call_args[0][:5],
                              ('delete', 'pod', '-n', reservation.NAMESPACE, 'this-run-only'))
 
     def test_partial_create_failure_still_attempts_cleanup(self):
@@ -46,7 +46,7 @@ class ReservationTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'create failed'):
                 with reservation.reserve_center(self.run_info):
                     self.fail('reservation failed before task submission')
-            self.assertEqual([call[0][1] for call in kubectl.call_args_list],
+            self.assertEqual([call[0][0] for call in kubectl.call_args_list],
                              ['create', 'delete', 'delete'])
 
     def test_interrupt_during_binding_still_releases_pods(self):
@@ -58,4 +58,4 @@ class ReservationTest(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 with reservation.reserve_center(self.run_info):
                     raise KeyboardInterrupt
-            self.assertEqual(kubectl.call_args[0][1], 'delete')
+            self.assertEqual(kubectl.call_args[0][0], 'delete')

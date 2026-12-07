@@ -433,7 +433,6 @@ def main():
     reservation = parser.add_mutually_exclusive_group()
     reservation.add_argument('--reserve-center', action='store_true', help='预留中心 CPU 后复现用例 39')
     reservation.add_argument('--reservation-dry-run', action='store_true', help='仅在服务端校验资源预留清单')
-    parser.add_argument('--kube-ssh', help='执行 kubectl 的 SSH 主机别名，默认使用本地 kubectl')
     parser.add_argument('--reservation-priority-class', default='topic4-rc-47-48',
                         help='资源预留使用的非抢占 PriorityClass')
     args = parser.parse_args()
